@@ -960,7 +960,7 @@ body.cursor-lg,body.cursor-lg *{
 <!-- ================= START MENU ================= -->
 <div id="startMenu">
   <div class="sm-top">
-    <span class="sm-avatar" id="smAvatar">U</span>
+    <span class="sm-avatar" data-avatar>U</span>
     <div class="sm-search"><span id="smSearchIcon"></span><input id="smSearch" placeholder="Search apps, files and settings…" autocomplete="off" spellcheck="false"></div>
   </div>
   <div class="sm-head"><span id="smTitle">All apps</span><span class="muted" id="smCount"></span></div>
@@ -968,7 +968,7 @@ body.cursor-lg,body.cursor-lg *{
   <div class="sm-head" style="margin-top:8px"><span>Recent</span></div>
   <div id="smRecents"></div>
   <div class="sm-foot">
-    <button class="sm-user"><span class="avatar" id="smAvatar">U</span><span id="smUser">User</span></button>
+    <button class="sm-user"><span class="avatar" data-avatar>U</span><span id="smUser">User</span></button>
     <div class="powerbtns">
       <button id="btnLock" title="Lock">🔒</button>
       <button id="btnReboot" title="Restart">⟳</button>
@@ -1398,6 +1398,7 @@ const SYS = {
   shield:   '<path d="M12 3.4 19 6v6c0 4.2-3 7.2-7 8.6-4-1.4-7-4.4-7-8.6V6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   update:   '<path d="M20 12a8 8 0 1 1-2.4-5.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M20 3.6V8h-4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
   uos:      '<rect x="3" y="3" width="18" height="18" rx="5.4" fill="currentColor"/><path d="M8.6 8.4v4.4a3.4 3.4 0 0 0 6.8 0V8.4" fill="none" stroke="var(--surface-solid)" stroke-width="2.1" stroke-linecap="round"/>',
+  power:    '<path d="M12 3.5v8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
   grid:     '<rect x="4" y="4" width="6.4" height="6.4" rx="1.4" fill="currentColor"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="1.4" fill="currentColor" opacity=".6"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="1.4" fill="currentColor" opacity=".6"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="1.4" fill="currentColor" opacity=".35"/>'
 };
 function sysIcon(name){ return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (SYS[name] || '') + '</svg>'; }
@@ -1410,6 +1411,10 @@ function installSystemIcons(){
   put('#trayVol', 'volume');
   put('#trayBattery', 'battery');
   put('#trayBell', 'bell');
+  put('#smSearchIcon', 'search');
+  put('#btnLock', 'lock');
+  put('#btnReboot', 'update');
+  put('#btnShutdown', 'power');
 }
 let notifications = [];
 
@@ -1511,7 +1516,7 @@ function applyTheme(){
     desk.style.setProperty('--wall-dim', String(Math.max(0, Math.min(80, Number(settings.wallDim) || 0)) / 100));
   }
   const u = $('#smUser'); if (u) u.textContent = settings.user;
-  $$('#smAvatar').forEach(a => { a.textContent = avatarInitial(settings.user); });
+  $$('[data-avatar]').forEach(a => { a.textContent = avatarInitial(settings.user); });
   startSlideshow();
 }
 /* wallpaper slideshow */
@@ -2137,8 +2142,10 @@ APPS.files = {
             { label: 'Set default app…', act: () => pickDefaultFor(it.path) },
             { sep: true },
             { label: 'Rename', act: () => {
-                const nn = prompt('New name:', it.name); if (!nn) return;
+                const nn = prompt('New name:', it.name); if (!nn || nn === it.name) return;
+                if (nn.indexOf('/') >= 0) return toast('Files', 'A name can\u2019t contain a slash.');
                 const np = (cwd === '/' ? '' : cwd + '/') + nn;
+                if (FS[np]) return toast('Files', '\u201c' + nn + '\u201d already exists here.');
                 FS[np] = FS[it.path]; delete FS[it.path];
                 for (const k of Object.keys(FS)) if (k.startsWith(it.path + '/')){ FS[np + k.slice(it.path.length)] = FS[k]; delete FS[k]; }
                 saveFS(); selected = new Set([np]); render();
@@ -2240,7 +2247,7 @@ APPS.notepad = {
     else if (args.text) ta.value = args.text;
     label();
     $('.tb-title', win.el).textContent = 'Notepad — ' + (file || 'untitled');
-    $('#new', body).onclick = () => { if (ta.value && !confirm('Discard changes?')) return; ta.value = ''; file = null; label(); };
+    $('#new', body).onclick = () => { if (ta.value && !confirm('Discard changes?')) return; ta.value = ''; file = null; label(); $('.tb-title', win.el).textContent = 'Notepad — untitled'; };
     $('#save', body).onclick = () => {
       if (!file){ $('#saveas', body).click(); return; }
       fsWrite(file, ta.value); toast('Notepad', 'Saved ' + file);
@@ -2281,6 +2288,7 @@ APPS.calc = {
     const show = () => valEl.textContent = cur.length > 14 ? (+cur).toExponential(7) : cur;
     function press(k){
       const n = parseFloat(cur);
+      if (k === 'BS'){ if (!fresh){ cur = cur.length > 1 ? cur.slice(0, -1) : '0'; if (cur === '-') cur = '0'; } show(); return; }
       if (/[0-9]/.test(k)){ cur = (fresh || cur === '0') ? k : cur + k; fresh = false; }
       else if (k === '.'){ if (!cur.includes('.')) cur += '.'; fresh = false; }
       else if (k === 'C'){ cur = '0'; prev = null; op = null; exprEl.textContent = ''; fresh = true; }
@@ -2305,7 +2313,7 @@ APPS.calc = {
       grid.append(b);
     });
     bindKeys(body, e => {
-      const m = { '/':'÷', '*':'×', '-':'−', '+':'+', 'Enter':'=', '=':'=', 'Escape':'C', 'Backspace':'C', '%':'%', '.':'.' };
+      const m = { '/':'÷', '*':'×', '-':'−', '+':'+', 'Enter':'=', '=':'=', 'Escape':'C', 'Delete':'C', 'Backspace':'BS', '%':'%', '.':'.' };
       if (/^[0-9]$/.test(e.key)) { press(e.key); return true; }
       if (m[e.key]) { press(m[e.key]); return true; }
       return false;
@@ -2335,7 +2343,8 @@ APPS.terminal = {
       }
       return out2.join('/') || '/';
     };
-    const prompt_ = () => cwd === '~' ? cwd : cwd;
+    const prompt_ = () => 'user@uos:' + (cwd === '~' ? '~' : cwd === '/' ? '/' : '~/' + cwd) + '$';
+    const hist = []; let hIdx = 0;
     function line(text = '', cls = ''){ out.append(el('div', { class: cls }, text)); term.scrollTop = term.scrollHeight; }
     function banner(){
       line('uOS Terminal v1.0  —  type "help" for a list of commands', 'ok');
@@ -2352,7 +2361,8 @@ APPS.terminal = {
         line('  touch <file>    create an empty file');
         line('  write <f> <txt> write text to a file');
         line('  rm <path>       delete file/folder');
-        line('  open <app>      launch an app (e.g. open snake)');
+        line('  open <app>      launch an app (e.g. open paint)');
+        line('  history         show previous commands');
         line('  apps            list installed apps');
         line('  theme <d|l>     dark / light theme');
         line('  date, whoami, clear, neofetch');
@@ -2394,12 +2404,13 @@ APPS.terminal = {
       apps(){ Object.entries(APPS).forEach(([k, a]) => line('  ' + a.icon + '  ' + k.padEnd(12) + a.name)); },
       theme(args){ settings.theme = args[0] === 'l' ? 'light' : 'dark'; saveSettings(); line('theme: ' + settings.theme, 'ok'); },
       date(){ line(new Date().toString()); },
+      history(){ hist.forEach((h, i) => line('  ' + String(i + 1).padStart(3) + '  ' + h)); },
       whoami(){ line(settings.user.toLowerCase()); },
       clear(){ out.innerHTML = ''; },
       neofetch(){
         line('        ██            ' + settings.user + '@uos', 'ok');
         line('      ██████          ----------');
-        line('    ██████████        OS: uOS 1.0 (web)');
+        line('    ██████████        OS: uOS ' + UOS_VERSION + ' (web)');
         line('   ██  ████  ██       Kernel: JavaScript');
         line('   ████████████      Uptime: ' + Math.floor(performance.now() / 1000) + 's');
         line('    ██████████        Shell: uosh');
@@ -2415,10 +2426,13 @@ APPS.terminal = {
       if (COMMANDS[cmd]) { try { COMMANDS[cmd](parts); } catch(e){ line(String(e), 'err'); } }
       else line('uosh: command not found: ' + cmd, 'err');
       line('');
+      $('.in .p', body).textContent = prompt_();
     }
     input.addEventListener('keydown', e => {
-      if (e.key === 'Enter'){ const v = input.value; input.value = ''; run(v); }
-      else if (e.key === 'ArrowUp'){ e.preventDefault(); }
+      if (e.key === 'Enter'){ const v = input.value; input.value = ''; if (v.trim() && hist[hist.length - 1] !== v) hist.push(v); hIdx = hist.length; run(v); }
+      else if (e.key === 'ArrowUp'){ e.preventDefault(); if (hIdx > 0){ hIdx--; input.value = hist[hIdx]; } }
+      else if (e.key === 'ArrowDown'){ e.preventDefault(); if (hIdx < hist.length){ hIdx++; input.value = hist[hIdx] || ''; } }
+      else if (e.key === 'l' && e.ctrlKey){ e.preventDefault(); out.innerHTML = ''; }
     });
     term.addEventListener('click', () => input.focus());
     body.__focus = input;
@@ -2971,6 +2985,7 @@ APPS.settings = {
       }
     }
     APPS.settings.sections = Object.keys(SECTIONS);      // the palette lists these
+    win.__args = a => { if (a && a.section && SECTIONS[a.section]){ active = a.section; render(); } };
     render();
   }
 };
@@ -3190,7 +3205,7 @@ APPS.paint = {
     COLORS.forEach((c, i) => {
       const b = el('button', { class: 'csw' + (i === 0 ? ' on' : '') });
       b.style.background = c;
-      b.onclick = () => { color = c; erasing = false; $$('.csw', cw).forEach(x => x.classList.remove('on')); b.classList.add('on'); };
+      b.onclick = () => { color = c; erasing = false; $('#eraser', body).classList.remove('primary'); $$('.csw', cw).forEach(x => x.classList.remove('on')); b.classList.add('on'); };
       cw.append(b);
     });
     const pos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
@@ -3205,14 +3220,16 @@ APPS.paint = {
     cv.addEventListener('pointerup', () => drawing = false);
     cv.addEventListener('pointerleave', () => drawing = false);
     $('#size', body).oninput = e => { size = +e.target.value; $('#sizeV', body).textContent = size; };
-    $('#eraser', body).onclick = () => { erasing = !erasing; toast('Paint', erasing ? 'Eraser on' : 'Brush on'); };
+    $('#eraser', body).onclick = e => { erasing = !erasing; e.currentTarget.classList.toggle('primary', erasing); };
     $('#fill', body).onclick = () => { ctx.fillStyle = color; ctx.fillRect(0, 0, cv.width, cv.height); };
     $('#clear', body).onclick = () => { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cv.width, cv.height); };
     $('#save', body).onclick = () => {
       const a = document.createElement('a'); a.download = 'uos-paint.png'; a.href = cv.toDataURL('image/png'); a.click();
     };
     setTimeout(fit, 30);
-    return () => {};
+    let ro = null, rt = null;
+    if (window.ResizeObserver){ ro = new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(fit, 120); }); ro.observe(cv.parentElement); }
+    return () => { if (ro) ro.disconnect(); };
   }
 };
 
@@ -3310,6 +3327,7 @@ APPS.clock = {
             <input class="field" id="tmin" type="number" min="0" value="5" style="width:80px">
             <span class="muted">min</span>
             <button class="btn primary" id="tGo">Start</button>
+            <button class="btn" id="tReset">Reset</button>
           </div>
           <div id="tLeft" style="font-size:20px;font-variant-numeric:tabular-nums">—</div>
         </div>
@@ -3340,19 +3358,20 @@ APPS.clock = {
     $('#swReset', body).onclick = () => { clearInterval(swTimer); swTimer = null; swElapsed = 0; laps = 0; $('#laps', body).innerHTML = ''; drawSw(); $('#swGo', body).textContent = 'Start'; };
 
     // timer
-    let tTimer = null;
+    let tTimer = null, left = 0;
+    const drawT = () => { const s = Math.ceil(left / 1000); $('#tLeft', body).textContent = String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
     $('#tGo', body).onclick = () => {
-      if (tTimer){ clearInterval(tTimer); tTimer = null; $('#tGo', body).textContent = 'Start'; return; }
-      let left = (+$('#tmin', body).value || 0) * 60 * 1000;
+      if (tTimer){ clearInterval(tTimer); tTimer = null; $('#tGo', body).textContent = 'Resume'; return; }
+      if (left <= 0) left = (+$('#tmin', body).value || 0) * 60 * 1000;
       if (left <= 0) return;
-      $('#tGo', body).textContent = 'Pause';
+      $('#tGo', body).textContent = 'Pause'; drawT();
       tTimer = setInterval(() => {
         left -= 1000;
-        if (left <= 0){ clearInterval(tTimer); tTimer = null; $('#tLeft', body).textContent = 'Time is up!'; $('#tGo', body).textContent = 'Start'; toast('⏰ Timer', 'Time is up!'); beepTwice(); return; }
-        const s = Math.ceil(left / 1000);
-        $('#tLeft', body).textContent = String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+        if (left <= 0){ left = 0; clearInterval(tTimer); tTimer = null; $('#tLeft', body).textContent = 'Time is up!'; $('#tGo', body).textContent = 'Start'; toast('⏰ Timer', 'Time is up!'); beepTwice(); return; }
+        drawT();
       }, 1000);
     };
+    $('#tReset', body).onclick = () => { clearInterval(tTimer); tTimer = null; left = 0; $('#tLeft', body).textContent = '—'; $('#tGo', body).textContent = 'Start'; };
     function beepTwice(){
       const gv = outGain('clock');
       if (gv <= 0) return;
@@ -3383,8 +3402,9 @@ APPS.taskmgr = {
     let sel = null;
     const fmt = ms => { const s = Math.floor(ms/1000); return s < 60 ? s + 's' : Math.floor(s/60) + 'm ' + (s%60) + 's'; };
     function render(){
-      const tb = $('#tmBody', body); tb.innerHTML = ''; sel = null;
+      const tb = $('#tmBody', body); tb.innerHTML = '';
       const ws = [...windows.values()];
+      if (sel && !ws.includes(sel)) sel = null;
       if (!ws.length) tb.innerHTML = '<tr><td colspan="3" class="muted" style="padding:24px;text-align:center">No running apps</td></tr>';
       ws.forEach(w => {
         const tr = el('tr', {},
@@ -3393,7 +3413,9 @@ APPS.taskmgr = {
             el('span', {}, w.app.name)),
           el('td', {}, w.minimized ? 'Suspended' : (activeWin === w ? 'Running · focused' : 'Running')),
           el('td', {}, fmt(Date.now() - w.startedAt)));
+        if (sel === w) tr.classList.add('sel');
         tr.onclick = () => { $$('tbody tr', tb).forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); sel = w; };
+        tr.ondblclick = () => { restoreWin(w); focusWin(w); };
         tb.append(tr);
       });
       const heap = performance.memory ? ' · JS heap ' + (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : '';
@@ -3401,7 +3423,7 @@ APPS.taskmgr = {
     }
     $('#kill', body).onclick = () => { if (sel){ closeWin(sel); render(); } else toast('Task Manager', 'Select a task first.'); };
     $('#tmRefresh', body).onclick = render;
-    render();
+    render(); setTimeout(render, 0);
     const t = setInterval(render, 1000);
     return () => clearInterval(t);
   }
@@ -3605,7 +3627,7 @@ APPS.calendar = {
       const days = new Date(ym.y, ym.m + 1, 0).getDate();
       const prevDays = new Date(ym.y, ym.m, 0).getDate();
       const cal = $('#cal', body); cal.innerHTML = '';
-      for (let i = first - 1; i >= 0; i--) cal.append(el('div', { class: 'cd dim' }, prevDays - i));
+      for (let i = first - 1; i >= 0; i--){ const d = prevDays - i; cal.append(el('div', { class: 'cd dim', onclick: () => { ym.m--; if (ym.m < 0){ ym.m = 11; ym.y--; } selDay = d; render(); } }, d)); }
       for (let d = 1; d <= days; d++){
         const k = key(d);
         const cell = el('div', { class: 'cd' }, d);
@@ -3616,7 +3638,7 @@ APPS.calendar = {
         cal.append(cell);
       }
       const rest = (7 - ((first + days) % 7)) % 7;
-      for (let i = 1; i <= rest; i++) cal.append(el('div', { class: 'cd dim' }, i));
+      for (let i = 1; i <= rest; i++) cal.append(el('div', { class: 'cd dim', onclick: () => { ym.m++; if (ym.m > 11){ ym.m = 0; ym.y++; } selDay = i; render(); } }, i));
       renderEvents();
     }
     function renderEvents(){
@@ -3758,6 +3780,7 @@ APPS.media = {
       const f = e.target.files[0]; if (!f) return;
       show(URL.createObjectURL(f), /^video\//.test(f.type));
     });
+    $('#murl', body).addEventListener('keydown', e => { if (e.key === 'Enter') $('#mgo', body).click(); });
     $('#mgo', body).onclick = () => {
       const u = $('#murl', body).value.trim(); if (!u) return;
       show(u, /\.(mp4|webm|ogv|mov|mkv)(\?|$)/i.test(u));
@@ -4701,6 +4724,7 @@ APPS.trash = {
           el('td', {}, (e.node && e.node.type === 'dir') ? 'Folder' : 'File'),
           el('td', {}, new Date(e.at).toLocaleString()));
         tr.onclick = () => { $$('tbody tr', tb).forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); sel = e.id; };
+        tr.ondblclick = () => { trashRestore(e.id); render(); toast('Recycle Bin', 'Restored ' + e.path); };
         tb.append(tr);
       });
     };
@@ -4729,6 +4753,7 @@ async function copyText(t){
   }
   CLIPBOARD = [{ text: t, at: Date.now() }, ...CLIPBOARD.filter(c => c.text !== t)].slice(0, 40);
   store.set('clipboard', CLIPBOARD);
+  windows.forEach(w => { if (w.appId === 'clipboard' && w.body && w.body.__refresh) w.body.__refresh(); });
   return ok;
 }
 APPS.clipboard = {
@@ -4753,6 +4778,7 @@ APPS.clipboard = {
       });
     }
     $('#cbClear', body).onclick = () => { CLIPBOARD = []; store.set('clipboard', CLIPBOARD); render(); };
+    body.__refresh = render;
     render();
   }
 };
@@ -9250,7 +9276,7 @@ function openApp(id, args){
   if (!app){ toast('uOS', 'App not found: ' + id); return; }
   if (app.single){
     const existing = [...windows.values()].find(w => w.appId === id);
-    if (existing){ restoreWin(existing); focusWin(existing); return existing; }
+    if (existing){ restoreWin(existing); focusWin(existing); if (args && existing.__args) existing.__args(args); return existing; }
   }
   return createWindow(id, app, args || {});
 }
@@ -9608,12 +9634,12 @@ function renderFlyout(kind){
   else if (kind === 'chevron'){
     f.append(el('div', { class: 'sect' }, 'Hidden icons'));
     const row = el('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' });
-    [['uos','uOS','uOS 2.0 \u2014 running'],
-     ['clipboard','Clipboard','Nothing copied yet'],
-     ['shield','Security','Your data never leaves this browser'],
-     ['update','Updates','uOS is up to date']].forEach(([ic, label, msg]) => {
+    [['uos','About uOS', () => openApp('about')],
+     ['clipboard','Clipboard history', () => openApp('clipboard')],
+     ['shield','Privacy & storage', () => openApp('settings', { section: 'Storage' })],
+     ['update','Check for updates', () => checkForUpdate({ manual: true }).catch(() => {})]].forEach(([ic, label, act]) => {
       const b = el('button', { class: 'qbtn', title: label }, el('span', { html: sysIcon(ic) }));
-      b.onclick = () => toast(label, msg);
+      b.onclick = () => { closeFlyout(); act(); };
       row.append(b);
     });
     f.append(row);
@@ -10418,7 +10444,12 @@ function endTour(){
 function maybeTour(){
   if (settings.showTour === false) return;
   if (store.get('tourDone', false)) return;
-  setTimeout(function(){ startTour(0); }, 900);
+  // never cover the sign-in screen: wait until it has been dismissed
+  (function waitForDesk(){
+    const si = document.getElementById('signin');
+    if (si && si.classList.contains('open')) return setTimeout(waitForDesk, 400);
+    setTimeout(function(){ startTour(0); }, 900);
+  })();
 }
 document.addEventListener('keydown', function(e){
   if (!__tourEls || !__tourEls.wrap.classList.contains('on')) return;
